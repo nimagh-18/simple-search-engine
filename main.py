@@ -9,6 +9,7 @@ from config import ENCODING_UTF8, INVERT_INDEX_PATH, REGISTRY_PATH, TFIDF_VECTOR
 from crawler import get_hash_file
 from create_json import initialize_or_update_registry
 from indexing.inverted_index import index
+from parser import AndNode, Node, NotNode, OrNode, PhraseNode, QueryEvaluator, QueryParser, WordNode
 from search_engine import QueryOps, intersect, positional_intersect, rank_documents
 from tfidf_calculator import build_tfidf_matrix
 from utils import JsonLoader
@@ -103,9 +104,7 @@ def query_tokenizer(query: str) -> list[Any]:
             index += 1
             continue
 
-        # --- بخش سوم: عملگرهای منطقی ---
         if query[index] in {"&", "|"}:
-            # [اضافه شد] تخلیه بافر کلمات چسبیده به عملگر (مثل ab&aba) قبل از ثبت خود عملگر
             if chars:
                 tokens.append("".join(chars))
                 chars = []
@@ -213,36 +212,17 @@ def execute_phrase_query(query: PhraseQuery, invert_index: dict[str, dict[int, l
     return expected_doc_data
 
 
-def print_doc_content(
-    doc_path: Path,
-    doc_id: int,
-    term1_data: dict[int, set[int]] | dict[int, list[int]] | None,
-    term2_data: dict[int, set[int]] | dict[int, list[int]] | None,
-    term1_len: int,
-    term2_len: int,
-) -> None:
-    def expand_phrase_positions(raw_positions: set[int] | list[int], length: int) -> set[int]:
-        positions = set(raw_positions) if raw_positions is not None else set()
-        if length <= 1:
-            return positions
-
-        expanded: set[int] = set()
-        for position in positions:
-            start = max(0, position - (length - 1))
-            expanded.update(range(start, position + 1))
-        return expanded
-
-    term1_positions = expand_phrase_positions(term1_data.get(doc_id, set()) if term1_data else set(), term1_len)
-    term2_positions = expand_phrase_positions(term2_data.get(doc_id, set()) if term2_data else set(), term2_len)
-
+def print_doc_content(doc_path: Path, query_terms: list[str]) -> None:
     try:
         with doc_path.open(encoding=ENCODING_UTF8) as file:
             token_chars: list[str] = []
-            token_index = 0
 
             print()
             print("\033[1mDocument Content with Highlighted Terms:\033[0m")
             print("-" * 40)
+
+            # تبدیل لیست به set برای بالا بردن سرعت جستجو به لایه O(1)
+            search_set = set(query_terms)
 
             while char := file.read(1):
                 if char.isalnum():
@@ -251,23 +231,20 @@ def print_doc_content(
 
                 if token_chars:
                     token = "".join(token_chars)
-                    if token_index in term1_positions:
+                    # اگر کلمه کپی کوچک‌شده‌اش در کلمات کلیدی کوئری بود، هایلایت زرد می‌شود
+                    if token.lower() in search_set:
                         print(f"\033[93m{token}\033[0m", end="")
-                    elif token_index in term2_positions:
-                        print(f"\033[94m{token}\033[0m", end="")
                     else:
                         print(token, end="")
                     token_chars = []
-                    token_index += 1
 
                 print(char, end="")
 
+            # مهار آخرین توکن باقی‌مانده در انتهای فایل
             if token_chars:
                 token = "".join(token_chars)
-                if token_index in term1_positions:
+                if token.lower() in search_set:
                     print(f"\033[93m{token}\033[0m", end="")
-                elif token_index in term2_positions:
-                    print(f"\033[94m{token}\033[0m", end="")
                 else:
                     print(token, end="")
 
@@ -328,6 +305,22 @@ def add_docs(file_paths: list[Path]) -> None:
         json.dump(content, f, indent=4)
 
 
+def extract_query_terms(node: Node) -> list[str]:
+    if isinstance(node, WordNode):
+        return [node.word]
+
+    if isinstance(node, PhraseNode):
+        return node.phrase.split()
+
+    if isinstance(node, (AndNode, OrNode)):
+        return extract_query_terms(node.left) + extract_query_terms(node.right)
+
+    if isinstance(node, NotNode):
+        return []
+
+    return []
+
+
 def main():
     initialize_or_update_registry()
     index(REGISTRY_PATH)
@@ -335,63 +328,48 @@ def main():
 
     tfidf_matrix, invert_index, documents = load_resources()
 
-    verbose = False
-
     try:
         while True:
-            verbose = False
-
             raw_query = input("\033[92mEnter a search query: \033[0m").strip()
 
             if raw_query == "exit":
                 print("\033[91mExiting...\033[0m")
                 break
 
-            if raw_query.startswith(":add "):
-                files_path_str = raw_query[5:].strip()
-
-                add_docs([Path(file_path) for file_path in files_path_str.split(",")])
-
+            if not raw_query:
                 continue
 
+            if raw_query.startswith(":add "):
+                files_path_str = raw_query[5:].strip()
+                add_docs([Path(file_path) for file_path in files_path_str.split(",")])
+                continue
+
+            verbose = False
             if "-v" in raw_query:
                 verbose = True
-                raw_query = raw_query.replace("-v", "")
+                raw_query = raw_query.replace("-v", "").strip()
 
-            parsed_query = query_parser(raw_query)
+            try:
+                parser = QueryParser(raw_query)
+                ast = parser.parse()
+                evaluator = QueryEvaluator(invert_index, tfidf_matrix)
 
-            term1 = parsed_query.term1
-            op = parsed_query.op
-            term2 = parsed_query.term2
+                matched_docs = ast.accept(evaluator)
+                query_terms = extract_query_terms(ast)
 
-            doc_ids, term1_data, term2_data = execute(
-                term1,
-                op,
-                term2,
-                tfidf_matrix,
-                invert_index,
-            )
+                final_ranked_doc_ids = rank_documents(list(matched_docs.keys()), query_terms, tfidf_matrix)
 
-            term1_len = len(term1) if isinstance(term1, PhraseQuery) else 1
-            term2_len = len(term2) if isinstance(term2, PhraseQuery) else 1
+                if not final_ranked_doc_ids:
+                    print(f"\n🔍 Found {len(final_ranked_doc_ids)} documents matching the query:")
 
-            if doc_ids:
-                print(f"\n🔍 Found {len(doc_ids)} documents matching the query:")
+                    continue
 
-                query_terms: list[str] = []
-                for t in [term1, term2]:
-                    if isinstance(t, PhraseQuery):
-                        query_terms.extend(t.terms)
-                    else:
-                        query_terms.append(t)
-
-                for rank, doc_id in enumerate(doc_ids, 1):
+                for rank, doc_id in enumerate(final_ranked_doc_ids, 1):
                     doc_info = documents.get(doc_id, {})
                     doc_metadata = doc_info.get("metadata", {})
                     doc_path = doc_info.get("original_path")
 
                     title = doc_metadata.get("title", f"Document {doc_id}")
-
                     doc_vector = tfidf_matrix.get(doc_id, {})
 
                     score = sum(doc_vector.get(term, 0.0) for term in query_terms)
@@ -402,10 +380,11 @@ def main():
                     print(f"    Path: {doc_path}")
 
                     if verbose:
-                        print_doc_content(Path(doc_path), doc_id, term1_data, term2_data, term1_len, term2_len)
+                        print_doc_content(Path(doc_path), query_terms)
                 print()
-            else:
-                print("❌ No matching documents found or invalid query format.\n")
+
+            except ValueError as e:
+                print(f"\033[91m{e}\033[0m\n")
 
     except KeyboardInterrupt:
         print("\n\033[91mExiting...\033[0m")
