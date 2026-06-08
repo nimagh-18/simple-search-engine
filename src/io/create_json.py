@@ -1,11 +1,11 @@
 import json
 from datetime import datetime
+from pathlib import Path
 
-from config import DOCUMENTS_DIR, ENCODING_UTF8, REGISTRY_PATH
-from crawler import get_hash_file
+from src.io.crawler import get_hash_file
 
 
-def initialize_or_update_registry():
+def initialize_or_update_registry(registry_path: Path, document_dir: Path, encoding: str):
     def get_json_content(version: float, last_updated: str, total_documents: int):
         return {
             "index_metadata": {"version": version, "last_updated": last_updated, "total_documents": total_documents},
@@ -13,8 +13,8 @@ def initialize_or_update_registry():
             "command_history": [],
         }
 
-    if REGISTRY_PATH.exists():
-        with REGISTRY_PATH.open(encoding=ENCODING_UTF8) as jf:
+    if registry_path.exists():
+        with registry_path.open(encoding=encoding) as jf:
             try:
                 json_content = json.load(jf)
             except json.JSONDecodeError:
@@ -27,7 +27,7 @@ def initialize_or_update_registry():
 
     registered_paths = {doc_info["original_path"] for doc_info in existing_docs.values()}
 
-    for file in DOCUMENTS_DIR.iterdir():
+    for file in document_dir.iterdir():
         if file.is_file() and file.suffix == ".txt":
             file_path = file.absolute()
 
@@ -61,6 +61,6 @@ def initialize_or_update_registry():
     json_content["index_metadata"]["total_documents"] = len(json_content["documents"])
     json_content["index_metadata"]["last_updated"] = datetime.now().isoformat()
 
-    with REGISTRY_PATH.open(mode="w", encoding=ENCODING_UTF8) as jf:
+    with registry_path.open(mode="w", encoding=encoding) as jf:
         json.dump(json_content, jf, indent=4)
         print(f"Registry updated! Total documents in catalog: {json_content['index_metadata']['total_documents']}\n")

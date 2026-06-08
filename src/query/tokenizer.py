@@ -94,5 +94,5 @@ class TokenStream:
 
     def consume(self) -> Token | None:
         token = self._current_token
-        self._advance()  # جلو بردن ژنراتور واقعی برای پر کردن مجدد بافر
+        self._advance()
         return token

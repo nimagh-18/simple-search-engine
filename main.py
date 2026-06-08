@@ -1,227 +1,43 @@
+from __future__ import annotations
+
 import json
-from collections.abc import Generator
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
-from config import ENCODING_UTF8, INVERT_INDEX_PATH, REGISTRY_PATH, TFIDF_VECTORS_PATH
-from crawler import get_hash_file
-from create_json import initialize_or_update_registry
-from indexing.inverted_index import index
-from parser import AndNode, Node, NotNode, OrNode, PhraseNode, QueryEvaluator, QueryParser, WordNode
-from search_engine import QueryOps, intersect, positional_intersect, rank_documents
-from tfidf_calculator import build_tfidf_matrix
-from utils import JsonLoader
+from src.config import get_config
+from src.indexing.inverted_index import index
+from src.indexing.kgram_index import save_kgram_index
+from src.io.crawler import get_hash_file
+from src.io.create_json import initialize_or_update_registry
+from src.query.evaluater import QueryEvaluator
+from src.query.parser import AndNode, Node, NotNode, OrNode, PhraseNode, QueryParser, WordNode
+from src.ranking.ranking import rank_documents
+from src.ranking.tfidf_calculator import build_tfidf_matrix
+from src.utils import JsonWrapper
 
 
-def load_resources():
-    if not Path(TFIDF_VECTORS_PATH).exists() or not REGISTRY_PATH.exists():
+def load_resources(json_wrapper: JsonWrapper, registry_path: Path, inverted_index_path: Path, tfidf_vectors_path: Path):
+    if not Path(tfidf_vectors_path).exists() or not registry_path.exists():
         raise FileNotFoundError("please run the indexing process first to generate the necessary files.")
 
-    tfidf_matrix = JsonLoader.load(Path(TFIDF_VECTORS_PATH))
+    tfidf_matrix = json_wrapper.load(Path(tfidf_vectors_path))
 
-    registry = JsonLoader.load(REGISTRY_PATH)
+    registry = json_wrapper.load(registry_path)
 
-    invert_index = JsonLoader.load(INVERT_INDEX_PATH)
+    invert_index = json_wrapper.load(inverted_index_path)
 
     return tfidf_matrix, invert_index, registry["documents"]
 
 
-@dataclass
-class PhraseQuery:
-    terms: list[str]
-
-    def __len__(self):
-        return len(self.terms)
-
-    def __bool__(self):
-        return bool(self.terms)
-
-
-@dataclass
-class Query:
-    term1: str | PhraseQuery
-    op: QueryOps
-    term2: str | PhraseQuery
-
-
-def query_tokenizer(query: str) -> list[Any]:
-    index = 0
-    chars: list[str] = []
-    tokens = []
-    phrase_tokens: list[str] = []
-
-    while True:
-        if index >= len(query):
-            if chars:
-                tokens.append("".join(chars))
-                chars = []
-            break
-
-        if query[index] == "(":
-            if chars:
-                tokens.append("".join(chars))
-                chars = []
-
-            index += 1
-
-            while True:
-                if index >= len(query):
-                    if chars:
-                        phrase_tokens.append("".join(chars))
-                        chars = []
-                    if phrase_tokens:
-                        tokens.append(phrase_tokens)
-                        phrase_tokens = []
-                    break
-
-                if query[index] == " ":
-                    if chars:
-                        phrase_tokens.append("".join(chars))
-                        chars = []
-                    index += 1
-                    continue
-
-                if query[index] == ")":
-                    if chars:
-                        phrase_tokens.append("".join(chars))
-                        chars = []
-                    index += 1
-
-                    tokens.append(phrase_tokens)
-                    phrase_tokens = []
-                    break
-
-                chars.append(query[index])
-                index += 1
-            continue
-
-        if query[index] == " ":
-            if chars:
-                tokens.append("".join(chars))
-                chars = []
-            index += 1
-            continue
-
-        if query[index] in {"&", "|"}:
-            if chars:
-                tokens.append("".join(chars))
-                chars = []
-
-            tokens.append(query[index])
-            index += 1
-            continue
-
-        chars.append(query[index])
-        index += 1
-
-    return tokens
-
-
-def get_term_obj(raw_term: Any):
-    return PhraseQuery(terms=raw_term) if isinstance(raw_term, list) else raw_term
-
-
-def query_parser(query: str) -> Query:
-    tokens = query_tokenizer(query)
-
-    if len(tokens) == 1:
-        return Query(get_term_obj(tokens[0]), QueryOps.NONE, "")
-
-    if len(tokens) != 3:
-        print("Error: Invalid query format. Expected 'term1 op term2'")
-        return Query("", QueryOps.AND, "")
-
-    raw_term1, raw_op, raw_term2 = tokens
-
-    term1 = get_term_obj(raw_term1)
-
-    op_map = {
-        "&": QueryOps.AND,
-        "|": QueryOps.OR,
-    }
-    op = op_map.get(raw_op, QueryOps.AND)
-
-    term2 = get_term_obj(raw_term2)
-
-    return Query(term1=term1, op=op, term2=term2)
-
-
-def execute(
-    term1: str | PhraseQuery,
-    op: QueryOps,
-    term2: str | PhraseQuery,
-    tfidf_matrix: dict[int, dict[str, float]],
-    invert_index: dict[str, dict[int, list[int]]],
-) -> tuple[
-    list[int],
-    dict[int, set[int]] | dict[int, list[int]] | None,
-    dict[int, set[int]] | dict[int, list[int]] | None,
-]:
-    if not term1:
-        return [], {}, {}
-    query_terms: list[str] = []
-    for t in [term1, term2]:
-        if isinstance(t, PhraseQuery):
-            query_terms.extend(t.terms)
-        elif t:
-            query_terms.append(t)
-
-    term1_data = (
-        execute_phrase_query(term1, invert_index) if isinstance(term1, PhraseQuery) else invert_index.get(term1, {})
-    )
-    term2_data = (
-        execute_phrase_query(term2, invert_index) if isinstance(term2, PhraseQuery) else invert_index.get(term2, {})
-    )
-
-    if term1 and op and term2:
-        intersect_result = intersect(term1_data, term2_data, op)
-        doc_ids = [obj.doc_id for obj in intersect_result]
-    elif term1 and op == QueryOps.NONE and not term2:
-        doc_ids = list(term1_data.keys())
-    else:
-        doc_ids = []
-
-    return rank_documents(doc_ids, query_terms, tfidf_matrix), term1_data, term2_data
-
-
-def get_batched_terms(terms: list[str]) -> Generator[tuple[str, str], Any, None]:
-    index = 0
-    while index < len(terms) - 1:
-        yield terms[index], terms[index + 1]
-
-        index += 1
-
-
-def execute_phrase_query(query: PhraseQuery, invert_index: dict[str, dict[int, list[int]]]):
-    batched_terms = get_batched_terms(query.terms)
-    expected_doc_data = None
-
-    for batched_term in batched_terms:
-        # print(batched_term)
-
-        term1, term2 = batched_term
-        term1_data = invert_index.get(term1, {})
-        term2_data = invert_index.get(term2, {})
-
-        doc_data = intersect(term1_data, term2_data, QueryOps.AND)
-
-        expected_doc_data = positional_intersect(doc_data, expected_doc_data)
-
-    return expected_doc_data
-
-
-def print_doc_content(doc_path: Path, query_terms: list[str]) -> None:
+def print_doc_content(doc_path: Path, query_terms: list[str], encoding: str) -> None:
     try:
-        with doc_path.open(encoding=ENCODING_UTF8) as file:
+        with doc_path.open(encoding=encoding) as file:
             token_chars: list[str] = []
 
             print()
             print("\033[1mDocument Content with Highlighted Terms:\033[0m")
             print("-" * 40)
 
-            # تبدیل لیست به set برای بالا بردن سرعت جستجو به لایه O(1)
             search_set = set(query_terms)
 
             while char := file.read(1):
@@ -231,7 +47,6 @@ def print_doc_content(doc_path: Path, query_terms: list[str]) -> None:
 
                 if token_chars:
                     token = "".join(token_chars)
-                    # اگر کلمه کپی کوچک‌شده‌اش در کلمات کلیدی کوئری بود، هایلایت زرد می‌شود
                     if token.lower() in search_set:
                         print(f"\033[93m{token}\033[0m", end="")
                     else:
@@ -240,7 +55,6 @@ def print_doc_content(doc_path: Path, query_terms: list[str]) -> None:
 
                 print(char, end="")
 
-            # مهار آخرین توکن باقی‌مانده در انتهای فایل
             if token_chars:
                 token = "".join(token_chars)
                 if token.lower() in search_set:
@@ -256,8 +70,8 @@ def print_doc_content(doc_path: Path, query_terms: list[str]) -> None:
         print(f"    Error reading document content: {e}")
 
 
-def add_docs(file_paths: list[Path]) -> None:
-    content = JsonLoader.load(REGISTRY_PATH)
+def add_docs(json_wrapper: JsonWrapper, file_paths: list[Path], registry_path: Path, encoding: str) -> None:
+    content = json_wrapper.load(registry_path)
 
     def add_single_document_to_engine(file_path: Path) -> None:
         if not file_path.is_file():
@@ -301,7 +115,7 @@ def add_docs(file_paths: list[Path]) -> None:
         except Exception as e:
             print(f"    Error adding document: {e}")
 
-    with REGISTRY_PATH.open("w", encoding=ENCODING_UTF8) as f:
+    with registry_path.open("w", encoding=encoding) as f:
         json.dump(content, f, indent=4)
 
 
@@ -322,11 +136,32 @@ def extract_query_terms(node: Node) -> list[str]:
 
 
 def main():
-    initialize_or_update_registry()
-    index(REGISTRY_PATH)
-    build_tfidf_matrix()
+    app_config = get_config(Path(__file__).parent)
 
-    tfidf_matrix, invert_index, documents = load_resources()
+    documents_dir = app_config.paths.documents_dir
+    registry_path = app_config.paths.registry
+    inverted_index_path = app_config.paths.invert_index
+    tfidf_vectors_path = app_config.paths.tfidf_vectors
+    kgram_index_path = app_config.paths.kgram_index
+    stop_words = app_config.nlp.stopwords
+    encoding = app_config.io.encoding
+
+    json_wrapper = JsonWrapper(encoding)
+
+    initialize_or_update_registry(registry_path, documents_dir, encoding)
+    index(json_wrapper, registry_path, inverted_index_path, encoding, stop_words)
+
+    build_tfidf_matrix(json_wrapper, registry_path, inverted_index_path, tfidf_vectors_path, encoding)
+
+    tfidf_matrix, invert_index, documents = load_resources(
+        json_wrapper,
+        registry_path,
+        inverted_index_path,
+        tfidf_vectors_path,
+    )
+
+    save_kgram_index(json_wrapper, kgram_index_path, invert_index)
+    kgram_index = json_wrapper.load(kgram_index_path)
 
     try:
         while True:
@@ -341,7 +176,12 @@ def main():
 
             if raw_query.startswith(":add "):
                 files_path_str = raw_query[5:].strip()
-                add_docs([Path(file_path) for file_path in files_path_str.split(",")])
+                add_docs(
+                    json_wrapper,
+                    [Path(file_path) for file_path in files_path_str.split(",")],
+                    registry_path,
+                    encoding,
+                )
                 continue
 
             verbose = False
@@ -352,7 +192,7 @@ def main():
             try:
                 parser = QueryParser(raw_query)
                 ast = parser.parse()
-                evaluator = QueryEvaluator(invert_index, tfidf_matrix)
+                evaluator = QueryEvaluator(invert_index, tfidf_matrix, kgram_index)
 
                 matched_docs = ast.accept(evaluator)
                 query_terms = extract_query_terms(ast)
@@ -380,7 +220,7 @@ def main():
                     print(f"    Path: {doc_path}")
 
                     if verbose:
-                        print_doc_content(Path(doc_path), query_terms)
+                        print_doc_content(Path(doc_path), query_terms, encoding)
                 print()
 
             except ValueError as e:

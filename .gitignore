@@ -215,9 +215,11 @@ logs
 5.txt
 
 engine_test.txt
+query_test.txt
 
 ir_documents/
 
-.documents_registry.json
-.invert_index.json
-.tfidf_vectors.json
+*.json
+
+FUTURE_ROADMAP.md
+

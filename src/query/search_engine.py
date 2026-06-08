@@ -10,7 +10,7 @@ class QueryOps(Enum):
 
 
 @dataclass
-class I:
+class DocMatch:
     doc_id: int
     term1_positions: list[int]
     term2_positions: list[int]
@@ -20,11 +20,11 @@ def intersect(
     term1: dict[int, list[int]],
     term2: dict[int, list[int]],
     op: QueryOps,
-) -> list[I]:
+) -> list[DocMatch]:
     term1_doc_ids = list(term1.keys())
     term2_doc_ids = list(term2.keys())
 
-    doc_id_and_positions: list[I] = []
+    doc_id_and_positions: list[DocMatch] = []
     p1, p2 = 0, 0
 
     while (op == QueryOps.AND and p1 < len(term1_doc_ids) and p2 < len(term2_doc_ids)) or (
@@ -36,24 +36,24 @@ def intersect(
         if doc_id1 == doc_id2:
             doc_id1_positions = term1[doc_id1]
             doc_id2_positions = term2[doc_id2]
-            doc_id_and_positions.append(I(doc_id1, doc_id1_positions, doc_id2_positions))
+            doc_id_and_positions.append(DocMatch(doc_id1, doc_id1_positions, doc_id2_positions))
             p1 += 1
             p2 += 1
         elif doc_id1 < doc_id2:
             if op == QueryOps.OR:
                 doc_id1_positions = term1[doc_id1]
-                doc_id_and_positions.append(I(doc_id1, doc_id1_positions, []))
+                doc_id_and_positions.append(DocMatch(doc_id1, doc_id1_positions, []))
             p1 += 1
         else:
             if op == QueryOps.OR:
                 doc_id2_positions = term2[doc_id2]
-                doc_id_and_positions.append(I(doc_id2, [], doc_id2_positions))
+                doc_id_and_positions.append(DocMatch(doc_id2, [], doc_id2_positions))
             p2 += 1
 
     return doc_id_and_positions
 
 
-def positional_intersect(d: list[I], previous_term2_positions: dict[int, set[int]] | None = None):
+def positional_intersect(d: list[DocMatch], previous_term2_positions: dict[int, set[int]] | None = None):
     valid_ids: defaultdict[int, set[int]] = defaultdict(set)
 
     for object in d:
@@ -89,11 +89,3 @@ def positional_intersect(d: list[I], previous_term2_positions: dict[int, set[int
 
                 continue
     return dict(valid_ids)
-
-
-def rank_documents(doc_ids: list[int], query_terms: list[str], tfidf: dict[int, dict[str, float]]) -> list[int]:
-    def calculate_score(doc_id: int) -> float:
-        doc_vector = tfidf.get(doc_id, {})
-        return sum(doc_vector.get(term, 0.0) for term in query_terms)
-
-    return sorted(doc_ids, key=calculate_score, reverse=True)

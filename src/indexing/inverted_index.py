@@ -4,15 +4,14 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
-from config import ENCODING_UTF8, INVERT_INDEX_PATH, STOPWORDS
-from utils import JsonLoader
+from src.utils import JsonWrapper
 
 
-def doc_tokenizer(doc: Path, chunk_size: int = 8192) -> Generator[tuple[str, int], Any, None]:
+def doc_tokenizer(doc: Path, encoding: str, chunk_size: int = 8192) -> Generator[tuple[str, int], Any, None]:
     current_term_chars: list[str] = []
     term_position = 0
 
-    with doc.open(encoding=ENCODING_UTF8) as f:
+    with doc.open(encoding=encoding) as f:
         while chunk := f.read(chunk_size):
             for char in chunk:
                 if char.isalnum():
@@ -26,8 +25,8 @@ def doc_tokenizer(doc: Path, chunk_size: int = 8192) -> Generator[tuple[str, int
         yield "".join(current_term_chars), term_position
 
 
-def get_index_needed_paths(registry_path: Path) -> list[tuple[int, Path]]:
-    json_content = JsonLoader.load(registry_path)
+def get_index_needed_paths(json_wrapper: JsonWrapper, registry_path: Path) -> list[tuple[int, Path]]:
+    json_content = json_wrapper.load(registry_path)
 
     needed_paths: list[tuple[int, Path]] = []
     for doc_id, doc_info in json_content["documents"].items():
@@ -44,30 +43,30 @@ def sort_index(invert_index: defaultdict[str, defaultdict[int, list[int]]]) -> d
     }
 
 
-def save_index(invert_index: dict[str, dict[int, list[int]]]) -> None:
-    with INVERT_INDEX_PATH.open("w", encoding=ENCODING_UTF8) as jf:
+def save_index(invert_index: dict[str, dict[int, list[int]]], inverted_index_path: Path, encoding: str) -> None:
+    with inverted_index_path.open("w", encoding=encoding) as jf:
         json.dump(invert_index, jf, indent=2)
 
 
-def update_registry_status(indexed_docs: list[tuple[int, Path]]) -> None:
-    registry_path = Path(".documents_registry.json")
-
-    registry_content = JsonLoader.load(registry_path)
+def update_registry_status(
+    json_wrapper: JsonWrapper, registry_path: Path, indexed_docs: list[tuple[int, Path]], encoding: str
+) -> None:
+    registry_content = json_wrapper.load(registry_path)
 
     for doc_id, _ in indexed_docs:
-        doc_id_str = doc_id
+        if doc_id in registry_content["documents"]:
+            registry_content["documents"][doc_id]["status"] = "indexed"
 
-        if doc_id_str in registry_content["documents"]:
-            registry_content["documents"][doc_id_str]["status"] = "indexed"
-
-    with registry_path.open("r+", encoding=ENCODING_UTF8) as jf:
+    with registry_path.open("r+", encoding=encoding) as jf:
         jf.seek(0)
         json.dump(registry_content, jf, indent=2)
         jf.truncate()
 
 
-def index(registry_path: Path):
-    needed_paths: list[tuple[int, Path]] = get_index_needed_paths(registry_path)
+def index(
+    json_wrapper: JsonWrapper, registry_path: Path, inverted_index_path: Path, encoding: str, stop_words: frozenset[str]
+):
+    needed_paths: list[tuple[int, Path]] = get_index_needed_paths(json_wrapper, registry_path)
 
     if not needed_paths:
         print("No documents to index.")
@@ -76,8 +75,8 @@ def index(registry_path: Path):
     invert_index: defaultdict[str, defaultdict[int, list[int]]] = defaultdict(lambda: defaultdict(list))
 
     try:
-        if INVERT_INDEX_PATH.exists():
-            existing_index = JsonLoader.load(INVERT_INDEX_PATH)
+        if inverted_index_path.exists():
+            existing_index = json_wrapper.load(inverted_index_path)
             for term, docs_data in existing_index.items():
                 for doc_id, positions in docs_data.items():
                     invert_index[term][doc_id] = positions
@@ -85,10 +84,10 @@ def index(registry_path: Path):
         print("Warning: Existing inverted index is corrupted. Starting with an empty index.")
 
     for doc_id, doc_path in needed_paths:
-        for term, term_position in doc_tokenizer(doc_path):
-            if term not in STOPWORDS:
+        for term, term_position in doc_tokenizer(doc_path, encoding):
+            if term not in stop_words:
                 invert_index[term][doc_id].append(term_position)
 
     sorted_index = sort_index(invert_index)
-    save_index(sorted_index)
-    update_registry_status(needed_paths)
+    save_index(sorted_index, inverted_index_path, encoding)
+    update_registry_status(json_wrapper, registry_path, needed_paths, encoding)
