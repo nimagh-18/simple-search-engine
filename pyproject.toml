@@ -1,3 +1,7 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "simple-search-engine"
 version = "0.1.0"
@@ -5,6 +9,9 @@ description = "A simple boolean + phrase + wildcard search engine with TF-IDF ra
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
+
+[project.scripts]
+search-engine = "simple_search_engine.__main__:main"
 
 [dependency-groups]
 dev = [

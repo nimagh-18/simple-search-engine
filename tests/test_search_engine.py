@@ -34,13 +34,13 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.indexing.kgram_index import kgram_index
-from src.query.evaluater import QueryEvaluator
-from src.query.parser import QueryParser
-from src.query.search_engine import QueryOps, intersect
-from src.query.tokenizer import TokenStream, TokenTypes
-from src.ranking.ranking import rank_documents
-from src.utils import JsonWrapper
+from simple_search_engine.indexing.kgram_index import kgram_index
+from simple_search_engine.query.evaluater import QueryEvaluator
+from simple_search_engine.query.parser import QueryParser
+from simple_search_engine.query.search_engine import QueryOps, intersect
+from simple_search_engine.query.tokenizer import TokenStream, TokenTypes
+from simple_search_engine.ranking.ranking import rank_documents
+from simple_search_engine.utils import JsonWrapper
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Fixture: بارگذاری یک‌بارهٔ منابع برای تمام تست‌ها

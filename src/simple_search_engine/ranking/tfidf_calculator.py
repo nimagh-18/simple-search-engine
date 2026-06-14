@@ -3,7 +3,7 @@ import math
 from collections import defaultdict
 from pathlib import Path
 
-from src.utils import JsonWrapper
+from simple_search_engine.utils import JsonWrapper
 
 
 def tfidf_calculator(

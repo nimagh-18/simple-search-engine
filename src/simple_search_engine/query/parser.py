@@ -1,5 +1,5 @@
-from src.query.node_types import AndNode, Node, NotNode, OrNode, PhraseNode, WordNode
-from src.query.tokenizer import Token, TokenStream, TokenTypes
+from simple_search_engine.query.node_types import AndNode, Node, NotNode, OrNode, PhraseNode, WordNode
+from simple_search_engine.query.tokenizer import Token, TokenStream, TokenTypes
 
 
 class QueryParser:

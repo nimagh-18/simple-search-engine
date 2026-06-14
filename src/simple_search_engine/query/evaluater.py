@@ -4,9 +4,9 @@ import fnmatch
 from abc import ABC, abstractmethod
 from collections import defaultdict
 
-from src.query.node_types import AndNode, NotNode, OrNode, PhraseNode, WordNode
-from src.query.search_engine import QueryOps, intersect, positional_intersect
-from src.utils import get_batched_terms
+from simple_search_engine.query.node_types import AndNode, NotNode, OrNode, PhraseNode, WordNode
+from simple_search_engine.query.search_engine import QueryOps, intersect, positional_intersect
+from simple_search_engine.utils import get_batched_terms
 
 
 def _get_kgram_candidates(word: str, kgram_index: dict[str, list[str]]) -> set[str]:

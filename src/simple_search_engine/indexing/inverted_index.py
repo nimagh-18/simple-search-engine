@@ -4,7 +4,7 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
-from src.utils import JsonWrapper
+from simple_search_engine.utils import JsonWrapper
 
 
 def doc_tokenizer(doc: Path, encoding: str, chunk_size: int = 8192) -> Generator[tuple[str, int], Any, None]:

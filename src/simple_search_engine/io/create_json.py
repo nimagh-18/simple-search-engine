@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from src.io.crawler import get_hash_file
+from simple_search_engine.io.crawler import get_hash_file
 
 
 def initialize_or_update_registry(registry_path: Path, document_dir: Path, encoding: str):

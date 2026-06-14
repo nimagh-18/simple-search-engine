@@ -4,16 +4,16 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from src.config import get_config
-from src.indexing.inverted_index import index
-from src.indexing.kgram_index import save_kgram_index
-from src.io.crawler import get_hash_file
-from src.io.create_json import initialize_or_update_registry
-from src.query.evaluater import QueryEvaluator
-from src.query.parser import AndNode, Node, NotNode, OrNode, PhraseNode, QueryParser, WordNode
-from src.ranking.ranking import rank_documents
-from src.ranking.tfidf_calculator import build_tfidf_matrix
-from src.utils import JsonWrapper
+from simple_search_engine.config import get_config
+from simple_search_engine.indexing.inverted_index import index
+from simple_search_engine.indexing.kgram_index import save_kgram_index
+from simple_search_engine.io.crawler import get_hash_file
+from simple_search_engine.io.create_json import initialize_or_update_registry
+from simple_search_engine.query.evaluater import QueryEvaluator
+from simple_search_engine.query.parser import AndNode, Node, NotNode, OrNode, PhraseNode, QueryParser, WordNode
+from simple_search_engine.ranking.ranking import rank_documents
+from simple_search_engine.ranking.tfidf_calculator import build_tfidf_matrix
+from simple_search_engine.utils import JsonWrapper
 
 
 def load_resources(json_wrapper: JsonWrapper, registry_path: Path, inverted_index_path: Path, tfidf_vectors_path: Path):
@@ -136,7 +136,7 @@ def extract_query_terms(node: Node) -> list[str]:
 
 
 def main():
-    app_config = get_config(Path(__file__).parent)
+    app_config = get_config(Path.cwd())
 
     documents_dir = app_config.paths.documents_dir
     registry_path = app_config.paths.registry

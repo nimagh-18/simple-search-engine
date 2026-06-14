@@ -1,7 +1,7 @@
 from collections import defaultdict
 from pathlib import Path
 
-from src.utils import JsonWrapper, get_batched_terms
+from simple_search_engine.utils import JsonWrapper, get_batched_terms
 
 
 def kgram_index(invert_index: dict[str, dict[int, list[int]]]):

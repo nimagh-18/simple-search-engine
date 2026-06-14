@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from src.query.evaluater import QueryEvaluator
+    from simple_search_engine.query.evaluater import QueryEvaluator
 
 
 class Node(ABC):
