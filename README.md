@@ -1,70 +1,53 @@
-# 🔍 Simple Search Engine
+# Simple Search Engine
 
-A classical **Information Retrieval (IR)** engine built from scratch in Python. Supports Boolean queries, phrase search, wildcard matching, and TF-IDF based ranking — all without any external NLP or ML libraries.
+Simple Search Engine is a small information retrieval system built in Python. It supports Boolean queries, phrase search, wildcard matching, and TF-IDF ranking, with the full indexing pipeline implemented locally in this repository.
 
----
+## Features
 
-## ✨ Features
+- Boolean query language with `AND` (`&`), `OR` (`|`), and `NOT` (`!`) operators.
+- Phrase search for exact multi-word matches such as `"machine learning"`.
+- Wildcard search backed by a k-gram index for patterns such as `pyth*` or `*learning*`.
+- TF-IDF ranking for ordering matched documents by relevance.
+- Positional inverted indexing for phrase and proximity-aware matching.
+- JSON-based persistence for the registry and generated indexes.
+- Verbose output with `-v` to print matching document content with highlighted query terms.
+- Runtime document registration through `:add <path>`, which updates the registry for the next indexing run.
 
-- **Boolean Query Language** — supports `AND` (`&`), `OR` (`|`), and `NOT` (`!`) operators with full parenthesis grouping
-- **Phrase Search** — exact multi-word phrase matching using positional inverted index (e.g. `"machine learning"`)
-- **Wildcard Search** — pattern matching via a k-gram index (e.g. `pyth*`, `*learning*`)
-- **TF-IDF Ranking** — results ranked by relevance using term frequency–inverse document frequency scoring
-- **Incremental Indexing** — only new/unindexed documents are processed on each run
-- **Document Registry** — tracks document metadata, hash, status, and indexing history in a JSON registry
-- **Verbose Mode** — add `-v` to any query to display document content with highlighted matching terms
-- **Add Documents at Runtime** — use `:add <path>` command to register new documents without restarting
+## Project Layout
 
----
-
-## 🏗️ Architecture
-
-```
+```text
 simple-search-engine/
-├── main.py                     # CLI entry point & query loop
-├── src/
-│   ├── config.py               # AppConfig, PathConfig, NLPConfig (dataclasses)
-│   ├── utils.py                # JsonWrapper, batched term helpers
+├── ir_documents/                 Sample corpus used by the engine
+├── src/simple_search_engine/
+│   ├── __main__.py               CLI entry point
+│   ├── config.py                 Project configuration helpers
+│   ├── utils.py                  JSON and utility helpers
 │   ├── indexing/
-│   │   ├── inverted_index.py   # Positional inverted index builder
-│   │   └── kgram_index.py      # K-gram index for wildcard support
+│   │   ├── inverted_index.py     Positional inverted index builder
+│   │   └── kgram_index.py        K-gram index builder
+│   ├── io/
+│   │   ├── crawler.py            File hashing helpers
+│   │   └── create_json.py        Registry initialization and update
 │   ├── query/
-│   │   ├── tokenizer.py        # Lexer — tokenizes raw query strings
-│   │   ├── parser.py           # Recursive-descent parser → AST
-│   │   ├── node_types.py       # AST nodes (WordNode, PhraseNode, AndNode, OrNode, NotNode)
-│   │   ├── evaluater.py        # Visitor pattern — walks AST against indexes
-│   │   └── search_engine.py    # Core merge algorithms (intersect, positional intersect)
-│   ├── ranking/
-│   │   ├── tfidf_calculator.py # Builds TF-IDF matrix across all documents
-│   │   └── ranking.py          # Sorts matched doc IDs by relevance score
-│   └── io/
-│       ├── crawler.py          # File hashing (SHA-256) utility
-│       └── create_json.py      # Registry initialization and update
-└── tests/
-    └── test_search_engine.py   # Pytest test suite
+│   │   ├── tokenizer.py          Query tokenizer
+│   │   ├── parser.py             Recursive-descent parser
+│   │   ├── node_types.py         Query AST node types
+│   │   ├── evaluater.py          AST evaluator
+│   │   └── search_engine.py      Boolean and positional merge logic
+│   └── ranking/
+│       ├── tfidf_calculator.py    TF-IDF matrix builder
+│       └── ranking.py            Relevance ranking
+└── tests/                        Pytest suite
 ```
 
-### Key Design Decisions
+## Requirements
 
-| Concept | Implementation |
-|---|---|
-| Query Parsing | Recursive-descent parser producing an AST |
-| AST Traversal | Visitor Pattern (`accept` / `visit_*` methods) |
-| Phrase Matching | Positional inverted index + sliding window merge |
-| Wildcard Matching | K-gram (bigram) index with `fnmatch` filter |
-| Ranking | TF-IDF vectors stored as JSON, scored at query time |
-| Persistence | All indexes saved as JSON files (`.invert_index.json`, `.tfidf_vectors.json`, `.kgram_index.json`) |
+- Python 3.12 or newer.
+- `uv` is recommended for managing the environment, but any Python toolchain that can install the project works.
 
----
+The project has no runtime dependencies outside the Python standard library. Development only requires `pytest`.
 
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Python 3.12+
-- [`uv`](https://docs.astral.sh/uv/) (recommended) or any Python package manager
-
-### Installation
+## Installation
 
 ```bash
 git clone https://github.com/<your-username>/simple-search-engine.git
@@ -72,90 +55,78 @@ cd simple-search-engine
 uv sync
 ```
 
-### Add Documents
-
-Place your `.txt` documents inside the `ir_documents/` directory:
+If you prefer `pip`, install the project in editable mode instead:
 
 ```bash
-mkdir -p ir_documents
-cp my_document.txt ir_documents/
+pip install -e .
 ```
 
-### Run
+## Running the Engine
+
+The CLI is exposed as the `search-engine` command.
 
 ```bash
-uv run python main.py
+uv run search-engine
 ```
 
----
+If the project is installed into your environment, you can also run:
 
-## 💡 Query Syntax
+```bash
+search-engine
+```
 
-| Syntax | Description | Example |
+On startup, the engine indexes the `.txt` files in `ir_documents/` and writes its generated JSON artifacts in the project root.
+
+## Query Syntax
+
+| Syntax | Meaning | Example |
 |---|---|---|
-| `word` | Single term search | `python` |
+| `word` | Single-term search | `python` |
 | `"phrase"` | Exact phrase search | `"search engine"` |
-| `a & b` | Both terms must appear | `python & web` |
-| `a \| b` | Either term must appear | `python \| java` |
-| `!a` | Exclude term | `!database` |
-| `(a \| b) & c` | Grouped expressions | `(python \| java) & web` |
+| `a & b` | Both terms must match | `python & web` |
+| `a \| b` | Either term may match | `python \| java` |
+| `!a` | Exclude matching documents | `!database` |
+| `(a \| b) & c` | Group expressions with parentheses | `(python \| java) & web` |
 | `pyth*` | Wildcard matching | `pyth*`, `*engine*` |
-| `query -v` | Verbose: show document content with highlights | `python -v` |
-| `:add <path>` | Add a new document at runtime | `:add ./docs/new.txt` |
-| `exit` | Quit the engine | `exit` |
+| `-v` | Print matching document content with highlights | `python -v` |
+| `:add <path>` | Register one or more documents for the next indexing run | `:add ./docs/new.txt` |
+| `exit` | Quit the CLI | `exit` |
 
 ### Examples
 
-```
+```text
 Enter a search query: "information retrieval" & python
 Enter a search query: (java | python) & !web -v
 Enter a search query: mach* & learn*
 Enter a search query: :add ./ir_documents/new_paper.txt
 ```
 
----
+Note: `:add` updates the document registry, but the new document becomes searchable after the indexes are rebuilt on the next run.
 
-## 🧪 Running Tests
+## Generated Files
+
+The engine creates these JSON files in the repository root:
+
+| File | Purpose |
+|---|---|
+| `.documents_registry.json` | Document metadata, hashes, status, and command history |
+| `.invert_index.json` | Positional inverted index (`term -> {doc_id -> [positions]}`) |
+| `.tfidf_vectors.json` | TF-IDF vectors (`doc_id -> {term -> score}`) |
+| `.kgram_index.json` | K-gram index used for wildcard resolution |
+
+These files are generated at runtime and should remain untracked.
+
+## Testing
 
 ```bash
 uv run pytest
 ```
 
----
+## Roadmap
 
-## 📁 Index Files
+See [FUTURE_ROADMAP.md](./FUTURE_ROADMAP.md) for the planned follow-up work, including LLM integration and machine-learning features built from scratch.
 
-The engine generates and manages these files automatically:
+## Notes
 
-| File | Description |
-|---|---|
-| `.documents_registry.json` | Document metadata, hash, status, and command history |
-| `.invert_index.json` | Positional inverted index (`term → {doc_id → [positions]}`) |
-| `.tfidf_vectors.json` | TF-IDF weight matrix (`doc_id → {term → score}`) |
-| `.kgram_index.json` | K-gram (bigram) index for wildcard resolution |
-
-> These files are generated at runtime and are excluded from version control via `.gitignore`.
-
----
-
-## 🗺️ Future Roadmap
-
-See [`FUTURE_ROADMAP.md`](./FUTURE_ROADMAP.md) for the planned evolution of this project, including:
-
-- **Phase 1:** LLM integration — Natural language to DSL translation, Semantic Search with vector embeddings, and a full RAG pipeline with hybrid search
-- **Phase 2:** ML from scratch — Query expansion with Word2Vec, document clustering with K-Means, and Learning to Rank with XGBoost
-
----
-
-## 🛠️ Tech Stack
-
-- **Language:** Python 3.12
-- **Package Manager:** [uv](https://docs.astral.sh/uv/)
-- **Testing:** [pytest](https://pytest.org/)
-- **No external NLP/ML dependencies** — all IR algorithms implemented from scratch
-
----
-
-## 📄 License
-
-This project is open source. See [LICENSE](./LICENSE) for details.
+- The bundled corpus lives in `ir_documents/`.
+- The repository does not currently include a `LICENSE` file.
