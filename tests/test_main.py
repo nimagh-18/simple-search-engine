@@ -1,16 +1,11 @@
 """
-Tests for __main__.py
-=====================
 Tests for extract_query_terms and load_resources.
 """
 
-import json
-
 import pytest
 
-from simple_search_engine.__main__ import extract_query_terms, load_resources
-from simple_search_engine.query.node_types import AndNode, NotNode, OrNode, PhraseNode, WordNode
-from simple_search_engine.utils import JsonWrapper
+from simple_search_engine.io.loader import load_resources
+from simple_search_engine.query.node_types import AndNode, NotNode, OrNode, PhraseNode, WordNode, extract_query_terms
 
 # ══════════════════════════════════════════════════════════════════════════════
 # extract_query_terms

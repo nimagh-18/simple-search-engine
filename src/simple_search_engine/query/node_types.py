@@ -54,3 +54,19 @@ class OrNode(Node):
 
     def accept(self, visitor: QueryEvaluator) -> dict[int, list[int]]:
         return visitor.visit_or(self)
+
+
+def extract_query_terms(node: Node) -> list[str]:
+    if isinstance(node, WordNode):
+        return [node.word]
+
+    if isinstance(node, PhraseNode):
+        return node.phrase.split()
+
+    if isinstance(node, (AndNode, OrNode)):
+        return extract_query_terms(node.left) + extract_query_terms(node.right)
+
+    if isinstance(node, NotNode):
+        return []
+
+    return []
